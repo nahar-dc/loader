@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Three.js Tube Demo</title>
+
+  <!-- (Optional) keep your stylesheet; inline styles below will also apply -->
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Three.js (single include) -->
+  <script src="https://unpkg.com/three@0.157.0/build/three.min.js"></script>
+
+  <style>
+    body {
+      background: #f3f2eb; /* updated */
+      -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: rgba(0,0,0,0);
+      margin: 0;
+    }
+    #wrap { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
+    #wrap canvas {
+      position: absolute; left: 50%; top: 50%; width: 500px; height: 500px;
+      margin: -250px 0 0 -250px;
+    }
+    .info {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      font-size: 12px; color: #ccc; line-height: 2em; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap"></div>
+
+  <script>
+    // ====== Original constants/vars ======
+    const $body = document.body;
+    const $wrap = document.getElementById('wrap');
+
+    const canvassize = 500;
+
+    const length = 30;
+    const radius = 5.6;
+
+    const rotatevalue = 0.035;
+    let acceleration = 0;
+    let animatestep = 0;
+    let toend = false;
+
+    const pi2 = Math.PI * 2;
+
+    const group = new THREE.Group();
+    let mesh, ringcover, ring;
+
+    // ====== Camera / Scene / Renderer ======
+    const camera = new THREE.PerspectiveCamera(65, 1, 1, 10000);
+    camera.position.z = 150;
+
+    const scene = new THREE.Scene();
+    scene.add(group);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(canvassize, canvassize);
+    renderer.setClearColor('#f3f2eb'); // updated background
+    $wrap.appendChild(renderer.domElement);
+
+    // ====== Custom Curve (modern Three.js) ======
+    class TwistyCurve extends THREE.Curve {
+      constructor() { super(); }
+      getPoint(percent) {
+        const x = length * Math.sin(pi2 * percent);
+        const y = radius * Math.cos(pi2 * 3 * percent);
+
+        let t = (percent % 0.25) / 0.25;
+        t = percent % 0.25 - (2 * (1 - t) * t * -0.0185 + t * t * 0.25);
+        if (Math.floor(percent / 0.25) === 0 || Math.floor(percent / 0.25) === 2) {
+          t *= -1;
+        }
+        const z = radius * Math.sin(pi2 * 2 * (percent - t));
+
+        return new THREE.Vector3(x, y, z);
+      }
+    }
+
+    // ====== Tube mesh (loader color updated) ======
+    mesh = new THREE.Mesh(
+      new THREE.TubeGeometry(new TwistyCurve(), 200, 1.1, 2, true),
+      new THREE.MeshBasicMaterial({ color: '#c9694e', transparent: true, opacity: 1 })
+    );
+    group.add(mesh);
+
+    // ====== Ring cover & ring ======
+    // Cover matches background so it "hides" the tube correctly
+    ringcover = new THREE.Mesh(
+      new THREE.PlaneGeometry(50, 15, 1),
+      new THREE.MeshBasicMaterial({ color: '#f3f2eb', opacity: 0, transparent: true })
+    );
+    ringcover.position.x = length + 1;
+    ringcover.rotation.y = Math.PI / 2;
+    group.add(ringcover);
+
+    // Ring accent — same as loader color
+    ring = new THREE.Mesh(
+      new THREE.RingGeometry(4.3, 5.55, 32),
+      new THREE.MeshBasicMaterial({ color: '#c9694e', opacity: 0, transparent: true })
+    );
+    ring.position.x = length + 1.1;
+    ring.rotation.y = Math.PI / 2;
+    group.add(ring);
+
+    // ====== Fake shadow ======
+    (function () {
+      for (let i = 0; i < 10; i++) {
+        const plain = new THREE.Mesh(
+          new THREE.PlaneGeometry(length * 2 + 1, radius * 3, 1),
+          new THREE.MeshBasicMaterial({ color: '#f3f2eb', transparent: true, opacity: 0.13 })
+        );
+        plain.position.z = -2.5 + i * 0.5;
+        group.add(plain);
+      }
+    })();
+
+    // ====== Input ======
+    $body.addEventListener('mousedown', () => toend = true, false);
+    $body.addEventListener('touchstart', () => toend = true, { passive: true });
+
+    $body.addEventListener('mouseup', () => toend = false, false);
+    $body.addEventListener('touchend', () => toend = false, false);
+
+    // ====== Anim / Render ======
+    function render() {
+      let progress;
+
+      animatestep = Math.max(0, Math.min(240, toend ? animatestep + 1 : animatestep - 4));
+      acceleration = easing(animatestep, 0, 1, 240);
+
+      if (acceleration > 0.35) {
+        progress = (acceleration - 0.35) / 0.65;
+        group.rotation.y = -Math.PI / 2 * progress;
+        group.position.z = 50 * progress;
+        const fade = Math.max(0, (acceleration - 0.97) / 0.03);
+        mesh.material.opacity = 1 - fade;
+        ringcover.material.opacity = ring.material.opacity = fade;
+        ring.scale.x = ring.scale.y = 0.9 + 0.1 * fade;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function animate() {
+      mesh.rotation.x += rotatevalue + acceleration;
+      render();
+      requestAnimationFrame(animate);
+    }
+
+    function easing(t, b, c, d) {
+      if ((t /= d / 2) < 1) return c / 2 * t * t + b;
+      return c / 2 * ((t -= 2) * t * t + 2) + b;
+    }
+
+    animate();
+  </script>
+</body>
+</html>
